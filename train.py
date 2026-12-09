@@ -1,4 +1,5 @@
 import os
+import sys
 import time
 import pandas as pd
 import numpy as np
@@ -16,6 +17,7 @@ AUTOTUNE = tf.data.experimental.AUTOTUNE
 
 from datasets import inat_dataset
 from nets import nets
+from slack_notify import notify
 
 class LRLogger(tf.keras.callbacks.Callback):
     def on_epoch_begin(self, epoch, logs):
@@ -76,6 +78,13 @@ def main():
     with open(args.config_file, "r") as f:
         config = yaml.safe_load(f)
 
+    # the run folder, e.g. training-run-2.36
+    run_name = os.path.basename(os.path.dirname(os.path.abspath(args.config_file)))
+    with notify(f"{run_name} CV training", args.config_file):
+        train(config)
+
+
+def train(config):
     wandb.init(
         project=config["WANDB_PROJECT"],
         config=config
@@ -92,8 +101,7 @@ def main():
 
     # load train & val datasets
     if not os.path.exists(config["TRAINING_DATA"]):
-        print("Training data file doesn't exist.")
-        return
+        sys.exit("Training data file doesn't exist.")
     (train_ds, num_train_examples) = inat_dataset.make_dataset(
         config["TRAINING_DATA"],
         label_column_name=config["LABEL_COLUMN_NAME"],
@@ -104,15 +112,12 @@ def main():
         augment=True,
     )
     if train_ds is None:
-        print("No training dataset.")
-        return
+        sys.exit("No training dataset.")
     if num_train_examples == 0:
-        print("No training examples.")
-        return
+        sys.exit("No training examples.")
 
     if not os.path.exists(config["VAL_DATA"]):
-        print("Validation data file doesn't exist.")
-        return
+        sys.exit("Validation data file doesn't exist.")
     (val_ds, num_val_examples) = inat_dataset.make_dataset(
         config["VAL_DATA"],
         label_column_name=config["LABEL_COLUMN_NAME"],
@@ -123,11 +128,9 @@ def main():
         augment=False,
     )
     if val_ds is None:
-        print("No val dataset.")
-        return
+        sys.exit("No val dataset.")
     if num_val_examples == 0:
-        print("No val examples.")
-        return
+        sys.exit("No val examples.")
 
     with strategy.scope():
         # create optimizer for neural network
